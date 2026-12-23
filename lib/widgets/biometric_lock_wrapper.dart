@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
 class BiometricLockWrapper extends StatefulWidget {
@@ -24,6 +24,7 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
   bool _isLocked = true;
   bool _hasUnlockedOnce = false;
   bool _isAuthenticating = false;
+  bool _canUseBiometrics = false;
   String _statusMessage = 'التطبيق محمي ببصمة أو رمز الهاتف';
 
   @override
@@ -31,9 +32,9 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 250), () {
+      Future.delayed(const Duration(milliseconds: 500), () {
         if (mounted && _isLocked) {
-          _authenticate();
+          _authenticate(preferBiometric: true);
         }
       });
     });
@@ -58,7 +59,11 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
       }
     } else if (state == AppLifecycleState.resumed) {
       if (mounted && _isLocked) {
-        _authenticate();
+        Future.delayed(const Duration(milliseconds: 300), () {
+          if (mounted && _isLocked && !_isAuthenticating) {
+            _authenticate(preferBiometric: true);
+          }
+        });
       }
     }
   }
@@ -69,10 +74,10 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
       _isLocked = true;
       _statusMessage = 'يرجى التحقق من الهوية لفتح التطبيق';
     });
-    _authenticate();
+    _authenticate(preferBiometric: true);
   }
 
-  Future<void> _authenticate() async {
+  Future<void> _authenticate({required bool preferBiometric}) async {
     if (_isAuthenticating) return;
     setState(() {
       _isAuthenticating = true;
@@ -91,15 +96,20 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
         return;
       }
 
-      try {
-        await _auth.stopAuthentication();
-      } catch (_) {}
+      final canCheck = await _auth.canCheckBiometrics;
+      final availableBiometrics =
+          canCheck ? await _auth.getAvailableBiometrics() : <BiometricType>[];
+      final hasBiometrics = availableBiometrics.isNotEmpty;
 
-      await Future.delayed(const Duration(milliseconds: 120));
+      if (mounted) {
+        setState(() => _canUseBiometrics = hasBiometrics);
+      }
 
       final didAuthenticate = await _auth.authenticate(
-        localizedReason: 'استخدم البصمة أو رمز الهاتف لفتح عالم الصيانة',
-        biometricOnly: false,
+        localizedReason: preferBiometric && hasBiometrics
+            ? 'ضع إصبعك على مستشعر البصمة لفتح عالم الصيانة'
+            : 'استخدم البصمة أو رمز الهاتف لفتح عالم الصيانة',
+        biometricOnly: preferBiometric && hasBiometrics,
       );
 
       if (!mounted) return;
@@ -114,7 +124,7 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _statusMessage = 'تعذر فتح نافذة التحقق: $e';
+        _statusMessage = 'تعذر فتح نافذة البصمة، يمكنك استخدام رمز الهاتف';
       });
     } finally {
       if (mounted) {
@@ -137,7 +147,7 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     GestureDetector(
-                      onTap: _authenticate,
+                      onTap: () => _authenticate(preferBiometric: true),
                       child: Container(
                         width: 88,
                         height: 88,
@@ -180,7 +190,7 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
                     ),
                     const SizedBox(height: 28),
                     FilledButton.icon(
-                      onPressed: _authenticate,
+                      onPressed: () => _authenticate(preferBiometric: true),
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF14B8A6),
                         padding: const EdgeInsets.symmetric(
@@ -191,13 +201,27 @@ class _BiometricLockWrapperState extends State<BiometricLockWrapper>
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      icon: const Icon(Icons.lock_open_rounded),
+                      icon: const Icon(Icons.fingerprint_rounded),
                       label: const Text(
-                        'فتح بالبصمة أو رمز الهاتف',
+                        'فتح بالبصمة',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () => _authenticate(preferBiometric: false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white70,
+                      ),
+                      icon: const Icon(Icons.lock_open_rounded, size: 18),
+                      label: Text(
+                        _canUseBiometrics
+                            ? 'استخدام رمز الهاتف بدلاً من البصمة'
+                            : 'فتح برمز الهاتف',
+                        style: const TextStyle(fontSize: 13.5),
                       ),
                     ),
                   ],

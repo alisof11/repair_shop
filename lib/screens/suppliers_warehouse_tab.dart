@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../database_helper.dart';
@@ -560,7 +560,7 @@ class _SuppliersWarehouseTabState extends State<SuppliersWarehouseTab>
                 child: ListView.separated(
                   controller: scrollCtrl,
                   itemCount: items.length,
-                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  separatorBuilder: (_, _) => const Divider(height: 12),
                   itemBuilder: (_, i) {
                     final it = items[i];
                     final qty = _toInt(it['quantity']);

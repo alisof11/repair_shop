@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ class GoogleDriveService {
   static final GoogleDriveService instance = GoogleDriveService._();
 
   static const String _backupFileName = 'repair_shop_backup.db';
+  static const String _savedEmailKey = 'gdrive_linked_email';
   static const List<String> _scopes = [drive.DriveApi.driveFileScope];
   static const String _webClientId =
       '933963359928-t9incvqenuadv9pu6gnpdtmb5mf66a50.apps.googleusercontent.com';
@@ -28,9 +30,21 @@ class GoogleDriveService {
     _initialized = true;
   }
 
-  /// تسجيل دخول صامت عند فتح التطبيق إذا كان المستخدم قد سجّل مسبقاً
+  Future<String> _getSavedEmail() async {
+    final settings = await DatabaseHelper.instance.getSettings();
+    return (settings[_savedEmailKey] ?? '').trim();
+  }
+
+  /// تسجيل دخول صامت فقط إذا كان المستخدم قد ربط حسابه مسبقاً من الإعدادات
   Future<GoogleSignInAccount?> signInSilently() async {
     try {
+      final savedEmail = await _getSavedEmail();
+      // إذا لم يربط المستخدم حساباً مسبقاً، لا نظهر أي نافذة عند فتح التطبيق
+      if (savedEmail.isEmpty) {
+        _currentUser = null;
+        return null;
+      }
+
       await _ensureInitialized();
       final future = _googleSignIn.attemptLightweightAuthentication();
       _currentUser = future != null ? await future : null;
@@ -40,27 +54,34 @@ class GoogleDriveService {
     }
   }
 
-  /// تسجيل الدخول اليدوي بحساب جوجل (يُستدعى من زر في الإعدادات)
+  /// تسجيل الدخول اليدوي بحساب جوجل (يُستدعى من زر في الإعدادات فقط)
   Future<GoogleSignInAccount?> signIn() async {
     try {
       await _ensureInitialized();
       _currentUser = await _googleSignIn.authenticate(scopeHint: _scopes);
-      await _currentUser?.authorizationClient.authorizationHeaders(
-        _scopes,
-        promptIfNecessary: true,
-      );
+      if (_currentUser != null) {
+        await _currentUser!.authorizationClient.authorizationHeaders(
+          _scopes,
+          promptIfNecessary: true,
+        );
+        await DatabaseHelper.instance.setSetting(
+          _savedEmailKey,
+          _currentUser!.email,
+        );
+      }
       return _currentUser;
     } catch (e) {
-      print('GOOGLE_SIGN_IN_ERROR: $e');
+      debugPrint('GOOGLE_SIGN_IN_ERROR: $e');
       return null;
     }
   }
 
-  /// تسجيل الخروج
+  /// تسجيل الخروج وفصل الحساب المحفوظ
   Future<void> signOut() async {
     await _ensureInitialized();
     await _googleSignIn.signOut();
     _currentUser = null;
+    await DatabaseHelper.instance.setSetting(_savedEmailKey, '');
   }
 
   Future<drive.DriveApi?> _getDriveApi({bool silent = true}) async {
@@ -116,7 +137,7 @@ class GoogleDriveService {
       }
       return true;
     } catch (e) {
-      print('GOOGLE_DRIVE_BACKUP_ERROR: $e');
+      debugPrint('GOOGLE_DRIVE_BACKUP_ERROR: $e');
       return false;
     } finally {
       _isBackingUp = false;
@@ -156,7 +177,7 @@ class GoogleDriveService {
 
       return true;
     } catch (e) {
-      print('GOOGLE_DRIVE_RESTORE_ERROR: $e');
+      debugPrint('GOOGLE_DRIVE_RESTORE_ERROR: $e');
       return false;
     }
   }

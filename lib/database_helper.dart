@@ -59,7 +59,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -76,6 +76,8 @@ class DatabaseHelper {
         accessories TEXT NOT NULL DEFAULT '',
         device_condition TEXT NOT NULL DEFAULT 'يعمل',
         issue TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        image_paths TEXT NOT NULL DEFAULT '',
         cost REAL NOT NULL DEFAULT 0,
         price REAL NOT NULL DEFAULT 0,
         paid_amount REAL NOT NULL DEFAULT 0,
@@ -327,6 +329,12 @@ class DatabaseHelper {
     if (oldVersion < 10) {
       await _createRepairSolutionsTable(db);
       await _createIndexes(db);
+    }
+    if (oldVersion < 11) {
+      await _addColumnIfNotExists(
+          db, 'repairs', 'notes', "TEXT NOT NULL DEFAULT ''");
+      await _addColumnIfNotExists(
+          db, 'repairs', 'image_paths', "TEXT NOT NULL DEFAULT ''");
     }
   }
 
@@ -1053,7 +1061,7 @@ class DatabaseHelper {
     double totalCashIn = 0.0;
     double totalDebts = 0.0;
 
-    // 1. الصيانة (استرداد التكلفة أولاً ثم احتساب الربح الفعلي من المقبوضات فقط)
+    // 1. الصيانة (استرداد التكلفة أولاً ثم احتساب الربح والصندوق حسب تاريخ القبض الفعلي)
     for (final r in repairs) {
       final id = _toInt(r['id']);
       final status = (r['status'] ?? '').toString().trim();
@@ -1062,6 +1070,7 @@ class DatabaseHelper {
       final paid = _toDouble(r['paid_amount']);
       final createdAt = (r['created_at'] ?? '').toString();
       final deliveredAt = (r['delivered_at'] ?? '').toString().trim();
+      final repairCashDate = deliveredAt.isNotEmpty ? deliveredAt : createdAt;
 
       if (status != 'مرفوض' && (price - paid) > 0.009) {
         totalDebts += (price - paid);
@@ -1073,7 +1082,6 @@ class DatabaseHelper {
 
       if (status == 'تم التسليم' && price > 0) {
         final repairPayments = paymentsListBySource['repair_$id'] ?? const [];
-        final initialDate = deliveredAt.isNotEmpty ? deliveredAt : createdAt;
 
         double cumulativePaid = 0.0;
         double cumulativeProfit = 0.0;
@@ -1097,7 +1105,7 @@ class DatabaseHelper {
           }
         }
 
-        applyPaymentEvent(initialPaid, initialDate);
+        applyPaymentEvent(initialPaid, repairCashDate);
         for (final p in repairPayments) {
           applyPaymentEvent(
             _toDouble(p['amount']),
@@ -1106,7 +1114,7 @@ class DatabaseHelper {
         }
       }
 
-      if (_matchesPeriod(createdAt, periodMode, targetDate: targetDate)) {
+      if (_matchesPeriod(repairCashDate, periodMode, targetDate: targetDate)) {
         if (periodMode == 0) {
           totalCashIn += paid;
         } else {
@@ -1239,7 +1247,11 @@ class DatabaseHelper {
     final List<DataRowMap> dayRepairs = [];
     double repairsIncome = 0.0;
     for (final r in repairs) {
-      if (_matchesPeriod(r['created_at']?.toString(), 1, targetDate: date)) {
+      final createdAt = (r['created_at'] ?? '').toString();
+      final deliveredAt = (r['delivered_at'] ?? '').toString().trim();
+      final repairCashDate = deliveredAt.isNotEmpty ? deliveredAt : createdAt;
+
+      if (_matchesPeriod(repairCashDate, 1, targetDate: date)) {
         final id = _toInt(r['id']);
         final paid = _toDouble(r['paid_amount']);
         final laterPayments = paymentsBySource['repair_$id'] ?? 0.0;

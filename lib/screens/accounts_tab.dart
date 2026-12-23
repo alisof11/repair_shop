@@ -1,9 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import '../database_helper.dart';
+import '../utils/pdf_helper.dart';
 
 class AccountsTab extends StatefulWidget {
   final List<dynamic> repairs;
@@ -322,7 +320,7 @@ class _AccountsTabState extends State<AccountsTab> {
     widget.onRefresh();
   }
 
-  Future<Uint8List> _buildAccountsPdf({
+  Future<void> _exportAccountsReport({
     required double repairsProfit,
     required double salesProfit,
     required double expensesTotal,
@@ -331,240 +329,41 @@ class _AccountsTabState extends State<AccountsTab> {
     required double grossProfit,
     required double netProfit,
     required List<dynamic> expensesItems,
+    required bool shareOnly,
   }) async {
-    final regularFont = await PdfGoogleFonts.cairoRegular();
-    final boldFont = await PdfGoogleFonts.cairoBold();
-
-    final shopName = (_settings['shop_name'] ?? 'عالم الصيانة').trim();
-    final shopAddress = (_settings['shop_address'] ?? '').trim();
-    final tryRate = double.tryParse(_settings['try_rate'] ?? '52.0') ?? 52.0;
-    final sypRate = double.tryParse(_settings['syp_rate'] ?? '150') ?? 150.0;
-
-    final now = DateTime.now();
-    final dateStr =
-        '${now.year}/${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
-
-    final expenseRows = expensesItems.map((raw) {
-      final e = raw is Map ? raw : const <dynamic, dynamic>{};
-      final title = (e['title'] ?? e['note'] ?? 'مصروف').toString();
-      final cat = (e['category'] ?? 'متفرقات').toString();
-      final amt = _toDouble(e['amount'] ?? e['price'] ?? 0);
-      final created = (e['created_at'] ?? '').toString();
-      final shortDate = created.length >= 10 ? created.substring(0, 10) : created;
-      return [
-        '-\$${amt.toStringAsFixed(2)}',
-        shortDate,
-        cat,
-        title,
-      ];
-    }).toList();
-
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
-        margin: const pw.EdgeInsets.all(24),
-        build: (ctx) => [
-          pw.Container(
-            padding: const pw.EdgeInsets.all(14),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F172A'),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      shopName.isEmpty ? 'عالم الصيانة' : shopName,
-                      style: pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 18,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    if (shopAddress.isNotEmpty)
-                      pw.Text(
-                        shopAddress,
-                        style: pw.TextStyle(
-                          color: PdfColor.fromHex('#CBD5E1'),
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Text(
-                      'تقرير الحسابات والمصاريف ($_periodLabel)',
-                      style: pw.TextStyle(
-                        color: PdfColor.fromHex('#2DD4BF'),
-                        fontSize: 14,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    pw.Text(
-                      'تاريخ الإصدار: $dateStr',
-                      style: const pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.Container(
-            padding: const pw.EdgeInsets.all(12),
-            decoration: pw.BoxDecoration(
-              border: pw.Border.all(
-                color: PdfColor.fromHex('#0F766E'),
-                width: 1.2,
-              ),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Column(
-              children: [
-                pw.Text(
-                  'صافي الربح الحقيقي: \$${netProfit.toStringAsFixed(2)}',
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
-                    color: netProfit >= 0
-                        ? PdfColor.fromHex('#059669')
-                        : PdfColor.fromHex('#DC2626'),
-                  ),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  'السيولة النقدية: \$${totalCash.toStringAsFixed(2)}  |  إجمالي الأرباح قبل المصاريف: \$${grossProfit.toStringAsFixed(2)}',
-                  style: pw.TextStyle(
-                    fontSize: 10,
-                    color: PdfColor.fromHex('#334155'),
-                  ),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  'بالتركي: ${(netProfit * tryRate).toStringAsFixed(0)} TRY   |   بالسوري: ${(netProfit * sypRate).toStringAsFixed(0)} SYP',
-                  style: pw.TextStyle(
-                    fontSize: 9.5,
-                    color: PdfColor.fromHex('#64748B'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 12),
-          pw.TableHelper.fromTextArray(
-            headers: const ['المبلغ (\$)', 'البند'],
-            data: [
-              ['\$${repairsProfit.toStringAsFixed(2)}', 'أرباح الصيانة (السعر - التكلفة)'],
-              ['\$${salesProfit.toStringAsFixed(2)}', 'أرباح المبيعات (السعر - التكلفة)'],
-              ['-\$${expensesTotal.toStringAsFixed(2)}', 'إجمالي المصاريف'],
-              if (suppliersOut > 0)
-                ['-\$${suppliersOut.toStringAsFixed(2)}', 'مدفوعات الموردين (خارج من السيولة)'],
-            ],
-            headerStyle: pw.TextStyle(
-              color: PdfColors.white,
-              fontWeight: pw.FontWeight.bold,
-              fontSize: 10,
-            ),
-            headerDecoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F766E'),
-            ),
-            cellStyle: const pw.TextStyle(fontSize: 10),
-            cellAlignment: pw.Alignment.center,
-            cellAlignments: {1: pw.Alignment.centerRight},
-            border: pw.TableBorder.all(
-              color: PdfColor.fromHex('#CBD5E1'),
-              width: 0.5,
-            ),
-          ),
-          pw.SizedBox(height: 16),
-          pw.Text(
-            'تفاصيل المصاريف (${expenseRows.length} بند)',
-            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 6),
-          if (expenseRows.isEmpty)
-            pw.Text(
-              'لا توجد مصاريف مسجلة في هذه الفترة.',
-              style: pw.TextStyle(
-                fontSize: 10,
-                color: PdfColor.fromHex('#64748B'),
-              ),
-            )
-          else
-            pw.TableHelper.fromTextArray(
-              headers: const ['المبلغ', 'التاريخ', 'الفئة', 'البيان'],
-              data: expenseRows,
-              headerStyle: pw.TextStyle(
-                color: PdfColors.white,
-                fontWeight: pw.FontWeight.bold,
-                fontSize: 9.5,
-              ),
-              headerDecoration: pw.BoxDecoration(
-                color: PdfColor.fromHex('#0F172A'),
-              ),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              cellAlignment: pw.Alignment.center,
-              cellAlignments: {3: pw.Alignment.centerRight},
-              border: pw.TableBorder.all(
-                color: PdfColor.fromHex('#CBD5E1'),
-                width: 0.5,
-              ),
-            ),
-        ],
-      ),
-    );
-
-    return doc.save();
-  }
-
-  Future<void> _printReport(Future<Uint8List> Function() builder) async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await builder();
-      await Printing.layoutPdf(
-        onLayout: (_) async => bytes,
-        name: 'كشف_الحسابات_$_periodLabel.pdf',
+      final shopName = (_settings['shop_name'] ?? 'عالم الصيانة').trim();
+      final shopAddress = (_settings['shop_address'] ?? '').trim();
+      final tryRate = double.tryParse(_settings['try_rate'] ?? '52.0') ?? 52.0;
+      final sypRate = double.tryParse(_settings['syp_rate'] ?? '150') ?? 150.0;
+
+      await PdfHelper.generatePeriodAccountsReport(
+        shopName: shopName,
+        shopAddress: shopAddress,
+        periodLabel: _periodLabel,
+        tryRate: tryRate,
+        sypRate: sypRate,
+        repairsProfit: repairsProfit,
+        salesProfit: salesProfit,
+        expensesTotal: expensesTotal,
+        suppliersOut: suppliersOut,
+        totalCash: totalCash,
+        grossProfit: grossProfit,
+        netProfit: netProfit,
+        expensesItems: expensesItems,
+        shareOnly: shareOnly,
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تعذر تجهيز الطباعة: $e'),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  Future<void> _shareReport(Future<Uint8List> Function() builder) async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    try {
-      final bytes = await builder();
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'accounts_report_$_selectedFilterIndex.pdf',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تعذرت مشاركة التقرير: $e'),
+          content: Text(
+            shareOnly
+                ? 'تعذرت مشاركة التقرير: $e'
+                : 'تعذر تجهيز الطباعة: $e',
+          ),
           behavior: SnackBarBehavior.floating,
           backgroundColor: const Color(0xFFDC2626),
         ),
@@ -698,17 +497,6 @@ class _AccountsTabState extends State<AccountsTab> {
       return true;
     }).toList();
 
-    Future<Uint8List> buildPdf() => _buildAccountsPdf(
-          repairsProfit: repairsProfit,
-          salesProfit: salesProfit,
-          expensesTotal: expensesTotal,
-          suppliersOut: suppliersOut,
-          totalCash: totalCash,
-          grossProfit: grossProfit,
-          netProfit: netProfit,
-          expensesItems: periodExpenses,
-        );
-
     return Container(
       color: _surfaceBg,
       child: Column(
@@ -800,7 +588,17 @@ class _AccountsTabState extends State<AccountsTab> {
                               tooltip: 'طباعة تقرير الحسابات PDF',
                               onTap: _exporting
                                   ? null
-                                  : () => _printReport(buildPdf),
+                                  : () => _exportAccountsReport(
+                                        repairsProfit: repairsProfit,
+                                        salesProfit: salesProfit,
+                                        expensesTotal: expensesTotal,
+                                        suppliersOut: suppliersOut,
+                                        totalCash: totalCash,
+                                        grossProfit: grossProfit,
+                                        netProfit: netProfit,
+                                        expensesItems: periodExpenses,
+                                        shareOnly: false,
+                                      ),
                             ),
                             const SizedBox(width: 6),
                             _buildHeaderIconBtn(
@@ -808,7 +606,17 @@ class _AccountsTabState extends State<AccountsTab> {
                               tooltip: 'مشاركة تقرير الحسابات PDF',
                               onTap: _exporting
                                   ? null
-                                  : () => _shareReport(buildPdf),
+                                  : () => _exportAccountsReport(
+                                        repairsProfit: repairsProfit,
+                                        salesProfit: salesProfit,
+                                        expensesTotal: expensesTotal,
+                                        suppliersOut: suppliersOut,
+                                        totalCash: totalCash,
+                                        grossProfit: grossProfit,
+                                        netProfit: netProfit,
+                                        expensesItems: periodExpenses,
+                                        shareOnly: true,
+                                      ),
                             ),
                             const SizedBox(width: 6),
                             Material(

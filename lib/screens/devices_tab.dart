@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../database_helper.dart';
 import '../utils/pdf_helper.dart';
+import '../utils/whatsapp_helper.dart';
 import '../widgets/repair_details_sheet.dart';
 
 class DevicesTab extends StatefulWidget {
@@ -159,6 +160,48 @@ class _DevicesTabState extends State<DevicesTab> {
         return Icons.block_rounded;
       default:
         return Icons.smartphone_rounded;
+    }
+  }
+
+  Future<void> _sendReadyWhatsApp(
+    dynamic item, {
+    required double finalPrice,
+    String noteText = '',
+  }) async {
+    final phone = (item['phone'] ?? '').toString().trim();
+    if (phone.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لا يوجد رقم هاتف مسجل لهذا الزبون.'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+
+    final settings = await DatabaseHelper.instance.getSettings();
+    final shopName = (settings['shop_name'] ?? 'عالم الصيانة').trim();
+
+    final opened = await WhatsAppHelper.sendReadyNotification(
+      phone: phone,
+      customerName: (item['customer_name'] ?? '').toString(),
+      deviceModel: (item['device_model'] ?? '').toString(),
+      finalPrice: finalPrice,
+      issue: (item['issue'] ?? '').toString(),
+      shopName: shopName,
+      note: noteText,
+    );
+
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر فتح واتساب على هذا الجهاز.'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
     }
   }
 
@@ -386,6 +429,53 @@ class _DevicesTabState extends State<DevicesTab> {
         logAmount: finalPrice,
       );
       widget.onRefresh();
+
+      if (!mounted) return;
+
+      final phone = (item['phone'] ?? '').toString().trim();
+      if (phone.isNotEmpty) {
+        final sendNow = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.chat_rounded, color: Color(0xFF059669)),
+                SizedBox(width: 8),
+                Text('إشعار الزبون عبر واتساب', style: TextStyle(fontSize: 16)),
+              ],
+            ),
+            content: Text(
+              'تم تحويل الجهاز إلى «جاهز للتسليم».\nهل تريد إرسال رسالة واتساب إلى ${item['customer_name']} الآن؟',
+              style: const TextStyle(fontSize: 14, height: 1.45),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('لاحقاً'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.send_rounded, size: 17),
+                label: const Text('إرسال واتساب'),
+              ),
+            ],
+          ),
+        );
+
+        if (sendNow == true) {
+          await _sendReadyWhatsApp(
+            item,
+            finalPrice: finalPrice,
+            noteText: noteText,
+          );
+        }
+      }
     }
 
     priceCtrl.dispose();
@@ -939,7 +1029,7 @@ class _DevicesTabState extends State<DevicesTab> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // الأيقونة الدائرية الناعمة (بنفس أسلوب التصميم المستوحى)
+                      // الأيقونة الدائرية الناعمة
                       Container(
                         width: 48,
                         height: 48,
@@ -1131,10 +1221,22 @@ class _DevicesTabState extends State<DevicesTab> {
                         color: color,
                         onTap: () => _changeStatus(item),
                       ),
+                      if (status == 'جاهز للتسليم' && phone.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        _quickActionIcon(
+                          icon: Icons.send_rounded,
+                          tooltip: 'إرسال إشعار جاهز للتسليم (واتساب)',
+                          color: const Color(0xFF16A34A),
+                          onTap: () => _sendReadyWhatsApp(
+                            item,
+                            finalPrice: price,
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       _quickActionIcon(
                         icon: Icons.chat_bubble_outline_rounded,
-                        tooltip: 'رسالة واتساب',
+                        tooltip: 'نسخ رسالة واتساب',
                         color: const Color(0xFF059669),
                         onTap: () => _copyQuickWhatsApp(item),
                       ),

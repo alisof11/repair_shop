@@ -1,12 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import '../database_helper.dart';
 import '../utils/pdf_helper.dart';
-
-typedef PdfTableRow = List<String>;
 
 class DebtsTab extends StatefulWidget {
   final List repairs;
@@ -753,206 +748,36 @@ class _DebtsTabState extends State<DebtsTab> {
     );
   }
 
-  Future<Uint8List> _buildAllDebtsPdf(dynamic sourceList) async {
-    final regularFont = await PdfGoogleFonts.cairoRegular();
-    final boldFont = await PdfGoogleFonts.cairoBold();
-
-    final shopName = (_settings['shop_name'] ?? 'عالم الصيانة').toString().trim();
-    final shopAddress = (_settings['shop_address'] ?? '').toString().trim();
-    final tryRate =
-        double.tryParse((_settings['try_rate'] ?? '52.0').toString()) ?? 52.0;
-    final sypRate =
-        double.tryParse((_settings['syp_rate'] ?? '150').toString()) ?? 150.0;
-
-    final items = sourceList is Iterable ? sourceList.toList() : const [];
-    double totalRem = 0;
-    final List<PdfTableRow> rows = [];
-
-    for (final d in items) {
-      totalRem += _toDouble(d['remaining']);
-      final type = d['source_type'].toString();
-      final typeLabel = type == 'manual'
-          ? 'يدوي'
-          : type == 'sale'
-              ? 'مبيعات'
-              : 'صيانة';
-      rows.add([
-        '\$${_toDouble(d['remaining']).toStringAsFixed(2)}',
-        '\$${_toDouble(d['paid']).toStringAsFixed(2)}',
-        '\$${_toDouble(d['total']).toStringAsFixed(2)}',
-        typeLabel,
-        '${d['customer_name']} (${d['title']})',
-      ]);
-    }
-
-    final now = DateTime.now();
-    final dateStr =
-        '${now.year}/${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
-
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
-        margin: const pw.EdgeInsets.all(24),
-        build: (ctx) => [
-          pw.Container(
-            padding: const pw.EdgeInsets.all(14),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F172A'),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      shopName.isEmpty ? 'عالم الصيانة' : shopName,
-                      style: pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 18,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    if (shopAddress.isNotEmpty)
-                      pw.Text(
-                        shopAddress,
-                        style: pw.TextStyle(
-                          color: PdfColor.fromHex('#CBD5E1'),
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Text(
-                      'كشف الديون المستحقة',
-                      style: pw.TextStyle(
-                        color: PdfColor.fromHex('#2DD4BF'),
-                        fontSize: 15,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    pw.Text(
-                      'التاريخ: $dateStr  •  عدد الحسابات: ${items.length}',
-                      style: const pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.Container(
-            padding: const pw.EdgeInsets.all(12),
-            decoration: pw.BoxDecoration(
-              border: pw.Border.all(
-                color: PdfColor.fromHex('#0F766E'),
-                width: 1.2,
-              ),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Column(
-              children: [
-                pw.Text(
-                  'إجمالي المتبقي المستحق: \$${totalRem.toStringAsFixed(2)}',
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
-                    color: PdfColor.fromHex('#DC2626'),
-                  ),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  'بالتركي: ${(totalRem * tryRate).toStringAsFixed(0)} TRY   |   بالسوري: ${(totalRem * sypRate).toStringAsFixed(0)} SYP',
-                  style: pw.TextStyle(
-                    fontSize: 10,
-                    color: PdfColor.fromHex('#475569'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.TableHelper.fromTextArray(
-            headers: const [
-              'المتبقي',
-              'المدفوع',
-              'الإجمالي',
-              'النوع',
-              'الزبون والبيان',
-            ],
-            data: rows,
-            headerStyle: pw.TextStyle(
-              color: PdfColors.white,
-              fontWeight: pw.FontWeight.bold,
-              fontSize: 9.5,
-            ),
-            headerDecoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F766E'),
-            ),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            cellAlignment: pw.Alignment.center,
-            cellAlignments: {4: pw.Alignment.centerRight},
-            border: pw.TableBorder.all(
-              color: PdfColor.fromHex('#CBD5E1'),
-              width: 0.5,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return doc.save();
-  }
-
-  Future _printAllDebts(dynamic sourceList) async {
+  Future _exportAllDebts(dynamic sourceList, {required bool shareOnly}) async {
     final items = sourceList is Iterable ? sourceList.toList() : const [];
     if (_exporting || items.isEmpty) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await _buildAllDebtsPdf(items);
-      await Printing.layoutPdf(
-        onLayout: (_) async => bytes,
-        name: 'كشف_الديون_المستحقة.pdf',
+      final shopName =
+          (_settings['shop_name'] ?? 'عالم الصيانة').toString().trim();
+      final shopAddress = (_settings['shop_address'] ?? '').toString().trim();
+      final tryRate =
+          double.tryParse((_settings['try_rate'] ?? '52.0').toString()) ?? 52.0;
+      final sypRate =
+          double.tryParse((_settings['syp_rate'] ?? '150').toString()) ?? 150.0;
+
+      await PdfHelper.generateAllDebtsReport(
+        shopName: shopName,
+        shopAddress: shopAddress,
+        tryRate: tryRate,
+        sypRate: sypRate,
+        debts: items,
+        shareOnly: shareOnly,
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تعذر تجهيز الطباعة: $e'),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  Future _shareAllDebts(dynamic sourceList) async {
-    final items = sourceList is Iterable ? sourceList.toList() : const [];
-    if (_exporting || items.isEmpty) return;
-    setState(() => _exporting = true);
-    try {
-      final bytes = await _buildAllDebtsPdf(items);
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'debts_summary.pdf',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تعذرت مشاركة التقرير: $e'),
+          content: Text(
+            shareOnly
+                ? 'تعذرت مشاركة التقرير: $e'
+                : 'تعذر تجهيز الطباعة: $e',
+          ),
           behavior: SnackBarBehavior.floating,
           backgroundColor: const Color(0xFFDC2626),
         ),
@@ -1052,7 +877,7 @@ class _DebtsTabState extends State<DebtsTab> {
                         visualDensity: VisualDensity.compact,
                         onPressed: debts.isEmpty || _exporting
                             ? null
-                            : () => _printAllDebts(debts),
+                            : () => _exportAllDebts(debts, shareOnly: false),
                         icon: const Icon(
                           Icons.print_rounded,
                           color: Color(0xFF2DD4BF),
@@ -1064,7 +889,7 @@ class _DebtsTabState extends State<DebtsTab> {
                         visualDensity: VisualDensity.compact,
                         onPressed: debts.isEmpty || _exporting
                             ? null
-                            : () => _shareAllDebts(debts),
+                            : () => _exportAllDebts(debts, shareOnly: true),
                         icon: const Icon(
                           Icons.share_rounded,
                           color: Colors.white,

@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import '../database_helper.dart';
 
 void showAddRepairSheet(BuildContext context, VoidCallback onSaved) {
@@ -24,10 +27,13 @@ class _AddRepairSheetContent extends StatefulWidget {
 }
 
 class _AddRepairSheetContentState extends State<_AddRepairSheetContent> {
+  static const String _imgSeparator = '|||';
+
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _modelCtrl = TextEditingController();
   final _issueCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
   final _costCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _paidCtrl = TextEditingController();
@@ -35,6 +41,7 @@ class _AddRepairSheetContentState extends State<_AddRepairSheetContent> {
   String _selectedBrand = 'Samsung';
   String _selectedCondition = 'يعمل';
   final Set<String> _selectedAccessories = {};
+  final List<String> _imagePaths = [];
   String? _errorMsg;
 
   final Map<String, List<String>> _brandModels = const {
@@ -162,10 +169,42 @@ class _AddRepairSheetContentState extends State<_AddRepairSheetContent> {
     _phoneCtrl.dispose();
     _modelCtrl.dispose();
     _issueCtrl.dispose();
+    _notesCtrl.dispose();
     _costCtrl.dispose();
     _priceCtrl.dispose();
     _paidCtrl.dispose();
     super.dispose();
+  }
+
+  Future<String> _copyImageToAppStorage(String sourcePath) async {
+    final dbPath = await DatabaseHelper.instance.getDatabaseFilePath();
+    final imagesDir = Directory(p.join(p.dirname(dbPath), 'repair_images'));
+    if (!await imagesDir.exists()) {
+      await imagesDir.create(recursive: true);
+    }
+    final ext = p.extension(sourcePath).isEmpty ? '.jpg' : p.extension(sourcePath);
+    final fileName = 'rep_${DateTime.now().microsecondsSinceEpoch}$ext';
+    final destPath = p.join(imagesDir.path, fileName);
+    await File(sourcePath).copy(destPath);
+    return destPath;
+  }
+
+  Future<void> _pickImages() async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.image,
+      );
+      if (result.isEmpty) return;
+
+      for (final f in result) {
+        final path = f.path;
+        if (path != null && path.isNotEmpty) {
+          final savedPath = await _copyImageToAppStorage(path);
+          _imagePaths.add(savedPath);
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
   }
 
   void _openModelPicker() {
@@ -337,6 +376,8 @@ class _AddRepairSheetContentState extends State<_AddRepairSheetContent> {
         'accessories': _selectedAccessories.join('، '),
         'device_condition': _selectedCondition,
         'issue': _issueCtrl.text.trim(),
+        'notes': _notesCtrl.text.trim(),
+        'image_paths': _imagePaths.join(_imgSeparator),
         'cost': cost,
         'price': price,
         'paid_amount': safePaid,
@@ -570,6 +611,97 @@ class _AddRepairSheetContentState extends State<_AddRepairSheetContent> {
                   ),
                 ),
               ),
+              const SizedBox(height: 10),
+
+              // حقل الملاحظات الإضافية
+              TextField(
+                controller: _notesCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'ملاحظات إضافية (اختياري)',
+                  hintText: 'مثل: خدوش في الشاشة، كلمة سر الجهاز، تنبيه مهم...',
+                  alignLabelWithHint: true,
+                  prefixIcon: const Icon(Icons.note_alt_outlined, size: 20),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // زر إدراج صورة للجهاز ومعاينة الصور المرفقة
+              OutlinedButton.icon(
+                onPressed: _pickImages,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F766E),
+                  side: const BorderSide(color: Color(0xFF0F766E)),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(
+                  _imagePaths.isEmpty
+                      ? 'إدراج صورة للجهاز (اختياري)'
+                      : 'إضافة صورة أخرى (${_imagePaths.length} مرفقة)',
+                ),
+              ),
+              if (_imagePaths.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 82,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _imagePaths.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, idx) {
+                      final file = File(_imagePaths[idx]);
+                      return Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: file.existsSync()
+                                ? Image.file(
+                                    file,
+                                    width: 82,
+                                    height: 82,
+                                    fit: BoxFit.cover,
+                                  )
+                                : Container(
+                                    width: 82,
+                                    height: 82,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.broken_image),
+                                  ),
+                          ),
+                          Positioned(
+                            top: 2,
+                            left: 2,
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() => _imagePaths.removeAt(idx));
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
 
               Row(

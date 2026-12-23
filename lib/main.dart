@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'screens/main_shell_screen.dart';
 import 'widgets/biometric_lock_wrapper.dart';
 

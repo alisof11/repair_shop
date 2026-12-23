@@ -1,9 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import '../database_helper.dart';
+import '../utils/pdf_helper.dart';
 
 class DailySummaryScreen extends StatefulWidget {
   const DailySummaryScreen({super.key});
@@ -116,197 +114,38 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
   double get _totalOutflow => _expensesOut + _suppliersOut;
   double get _netCash => _totalIncome - _totalOutflow;
 
-  // ===================== توليد تقرير PDF ليومية الصندوق =====================
-  Future<Uint8List> _buildDailyPdf() async {
-    final regularFont = await PdfGoogleFonts.cairoRegular();
-    final boldFont = await PdfGoogleFonts.cairoBold();
-
-    final doc = pw.Document();
-    final dateLabel = _formatDateDisplay(_selectedDate);
-
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
-        margin: const pw.EdgeInsets.all(24),
-        build: (ctx) => [
-          pw.Container(
-            padding: const pw.EdgeInsets.all(14),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F172A'),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      _shopName.isEmpty ? 'عالم الصيانة' : _shopName,
-                      style: pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 18,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    if (_shopAddress.isNotEmpty)
-                      pw.Text(
-                        _shopAddress,
-                        style: pw.TextStyle(
-                          color: PdfColor.fromHex('#CBD5E1'),
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Text(
-                      'ملخص اليوم الشامل',
-                      style: pw.TextStyle(
-                        color: PdfColor.fromHex('#2DD4BF'),
-                        fontSize: 15,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    pw.Text(
-                      'التاريخ: $dateLabel',
-                      style: const pw.TextStyle(
-                        color: PdfColors.white,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.Container(
-            padding: const pw.EdgeInsets.all(12),
-            decoration: pw.BoxDecoration(
-              border: pw.Border.all(
-                color: PdfColor.fromHex('#0F766E'),
-                width: 1.2,
-              ),
-              borderRadius: pw.BorderRadius.circular(10),
-            ),
-            child: pw.Column(
-              children: [
-                pw.Text(
-                  'صافي الصندوق لليوم: \$${_netCash.toStringAsFixed(2)}',
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
-                    color: _netCash >= 0
-                        ? PdfColor.fromHex('#059669')
-                        : PdfColor.fromHex('#DC2626'),
-                  ),
-                ),
-                pw.SizedBox(height: 4),
-                pw.Text(
-                  'بالتركي: ${(_netCash * _tryRate).toStringAsFixed(0)} TRY   |   بالسوري: ${(_netCash * _sypRate).toStringAsFixed(0)} SYP',
-                  style: pw.TextStyle(
-                    fontSize: 10,
-                    color: PdfColor.fromHex('#475569'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.TableHelper.fromTextArray(
-            headers: const ['المبلغ (\$)', 'العدد', 'البند'],
-            data: [
-              [
-                '+\$${_repairsIncome.toStringAsFixed(2)}',
-                '${_dayRepairs.length}',
-                'مقبوضات الصيانة (اليوم)',
-              ],
-              [
-                '+\$${_salesIncome.toStringAsFixed(2)}',
-                '${_daySales.length}',
-                'مبيعات الإكسسوارات والقطع',
-              ],
-              [
-                '+\$${_debtCollectionsIncome.toStringAsFixed(2)}',
-                '${_dayDebtCollections.length}',
-                'تحصيلات الديون والدفعات',
-              ],
-              [
-                '-\$${_expensesOut.toStringAsFixed(2)}',
-                '${_dayExpenses.length}',
-                'المصاريف اليومية',
-              ],
-              [
-                '-\$${_suppliersOut.toStringAsFixed(2)}',
-                '${_daySupplierInvoices.length}',
-                'مدفوعات فواتير الموردين',
-              ],
-            ],
-            headerStyle: pw.TextStyle(
-              color: PdfColors.white,
-              fontWeight: pw.FontWeight.bold,
-              fontSize: 10.5,
-            ),
-            headerDecoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#0F766E'),
-            ),
-            cellStyle: const pw.TextStyle(fontSize: 10),
-            cellAlignment: pw.Alignment.center,
-            cellAlignments: {2: pw.Alignment.centerRight},
-            border: pw.TableBorder.all(
-              color: PdfColor.fromHex('#CBD5E1'),
-              width: 0.5,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return doc.save();
-  }
-
-  Future<void> _printDailyReport() async {
+  Future<void> _exportDailyReport({required bool shareOnly}) async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await _buildDailyPdf();
-      await Printing.layoutPdf(
-        onLayout: (_) async => bytes,
-        name: 'ملخص_اليوم_${_formatDateIso(_selectedDate)}.pdf',
+      await PdfHelper.generateDailySummaryReport(
+        shopName: _shopName,
+        shopAddress: _shopAddress,
+        dateLabel: _formatDateDisplay(_selectedDate),
+        fileDateIso: _formatDateIso(_selectedDate),
+        tryRate: _tryRate,
+        sypRate: _sypRate,
+        repairsIncome: _repairsIncome,
+        salesIncome: _salesIncome,
+        debtCollectionsIncome: _debtCollectionsIncome,
+        expensesOut: _expensesOut,
+        suppliersOut: _suppliersOut,
+        dayRepairs: _dayRepairs,
+        daySales: _daySales,
+        dayDebtCollections: _dayDebtCollections,
+        dayExpenses: _dayExpenses,
+        daySupplierInvoices: _daySupplierInvoices,
+        shareOnly: shareOnly,
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تعذر تجهيز الطباعة: $e'),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  Future<void> _shareDailyReport() async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    try {
-      final bytes = await _buildDailyPdf();
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'daily_summary_${_formatDateIso(_selectedDate)}.pdf',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تعذرت مشاركة التقرير: $e'),
+          content: Text(
+            shareOnly
+                ? 'تعذرت مشاركة التقرير: $e'
+                : 'تعذر تجهيز الطباعة: $e',
+          ),
           behavior: SnackBarBehavior.floating,
           backgroundColor: const Color(0xFFDC2626),
         ),
@@ -434,12 +273,14 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: _exporting ? null : _printDailyReport,
+            onPressed:
+                _exporting ? null : () => _exportDailyReport(shareOnly: false),
             icon: const Icon(Icons.print_rounded),
             tooltip: 'طباعة اليومية PDF',
           ),
           IconButton(
-            onPressed: _exporting ? null : _shareDailyReport,
+            onPressed:
+                _exporting ? null : () => _exportDailyReport(shareOnly: true),
             icon: const Icon(Icons.share_rounded),
             tooltip: 'مشاركة اليومية PDF',
           ),
@@ -478,8 +319,11 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.calendar_today_rounded,
-                              size: 16, color: Color(0xFF0F766E)),
+                          const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 16,
+                            color: Color(0xFF0F766E),
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             _isToday
@@ -566,7 +410,9 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                               const SizedBox(height: 14),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    vertical: 10, horizontal: 12),
+                                  vertical: 10,
+                                  horizontal: 12,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withValues(alpha: 0.08),
                                   borderRadius: BorderRadius.circular(12),
@@ -579,8 +425,9 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                                           const Text(
                                             'إجمالي الإيرادات',
                                             style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 12),
+                                              color: Colors.white70,
+                                              fontSize: 12,
+                                            ),
                                           ),
                                           Text(
                                             '+\$${_totalIncome.toStringAsFixed(2)}',
@@ -604,8 +451,9 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                                           const Text(
                                             'إجمالي المدفوعات',
                                             style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 12),
+                                              color: Colors.white70,
+                                              fontSize: 12,
+                                            ),
                                           ),
                                           Text(
                                             '-\$${_totalOutflow.toStringAsFixed(2)}',
@@ -696,13 +544,16 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                             final price = _toDouble(r['price']);
                             final totalPaid = _toDouble(r['paid_amount']);
                             final payStatus = DatabaseHelper.getPaymentStatus(
-                                price, totalPaid);
+                              price,
+                              totalPaid,
+                            );
                             return ListTile(
                               dense: true,
                               title: Text(
                                 '${r['customer_name']} — ${r['device_model']}',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 '${r['issue']}  •  ${r['status']}  •  $payStatus',
@@ -727,7 +578,9 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                             final total = _toDouble(s['total_price']);
                             final totalPaid = _toDouble(s['paid_amount']);
                             final payStatus = DatabaseHelper.getPaymentStatus(
-                                total, totalPaid);
+                              total,
+                              totalPaid,
+                            );
                             final customer =
                                 (s['customer_name'] ?? '').toString();
                             return ListTile(
@@ -735,7 +588,8 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                               title: Text(
                                 '${s['item_name']} (×${s['quantity']})',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 customer.isEmpty
@@ -764,7 +618,8 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                               title: Text(
                                 c['title']?.toString() ?? '',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 c['subtitle']?.toString() ?? '',
@@ -791,7 +646,8 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                               title: Text(
                                 e['title']?.toString() ?? '',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 e['category']?.toString() ?? '',
@@ -818,7 +674,8 @@ class _DailySummaryScreenState extends State<DailySummaryScreen> {
                               title: Text(
                                 '${i['supplier_name']} (#${i['invoice_number']})',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 'الإجمالي: \$${_toDouble(i['total_amount']).toStringAsFixed(2)}',
